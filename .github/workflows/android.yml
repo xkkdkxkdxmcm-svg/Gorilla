@@ -1,0 +1,336 @@
+
+name: Goril Android APK Builder
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Android Calculator APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download Repository
+        uses: actions/checkout@v4
+
+      - name: Install Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Create Android Project
+        run: |
+          mkdir -p app/src/main/java/com/goril/calculator
+
+          cat > settings.gradle <<'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "GorilCalculator"
+          include ':app'
+          EOF
+
+          cat > build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application' version '8.5.2' apply false
+          }
+          EOF
+
+          cat > app/build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application'
+          }
+
+          android {
+              namespace 'com.goril.calculator'
+              compileSdk 35
+
+              defaultConfig {
+                  applicationId 'com.goril.calculator'
+                  minSdk 23
+                  targetSdk 35
+                  versionCode 1
+                  versionName '1.0'
+              }
+          }
+          EOF
+
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application
+                  android:theme="@android:style/Theme.Material.Light.NoActionBar"
+                  android:label="Goril Hesap Makinesi"
+                  android:allowBackup="false">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat > app/src/main/java/com/goril/calculator/MainActivity.java <<'EOF'
+          package com.goril.calculator;
+
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.graphics.Color;
+          import android.graphics.Typeface;
+          import android.view.Gravity;
+          import android.view.View;
+          import android.widget.Button;
+          import android.widget.GridLayout;
+          import android.widget.LinearLayout;
+          import android.widget.TextView;
+          import java.text.DecimalFormat;
+
+          public class MainActivity extends Activity {
+
+              private TextView display;
+              private double firstNumber = 0;
+              private String operator = "";
+              private boolean newNumber = true;
+
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+
+                  LinearLayout root = new LinearLayout(this);
+                  root.setOrientation(LinearLayout.VERTICAL);
+                  root.setPadding(18, 35, 18, 20);
+                  root.setBackgroundColor(Color.rgb(18, 18, 24));
+
+                  TextView title = new TextView(this);
+                  title.setText("GORİL");
+                  title.setTextSize(28);
+                  title.setTextColor(Color.rgb(255, 180, 40));
+                  title.setTypeface(null, Typeface.BOLD);
+                  title.setGravity(Gravity.CENTER);
+                  root.addView(title, new LinearLayout.LayoutParams(
+                      -1, 75));
+
+                  display = new TextView(this);
+                  display.setText("0");
+                  display.setTextSize(43);
+                  display.setTextColor(Color.WHITE);
+                  display.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+                  display.setPadding(10, 15, 10, 15);
+                  display.setSingleLine(true);
+
+                  root.addView(display, new LinearLayout.LayoutParams(
+                      -1, 0, 1));
+
+                  String[][] keys = {
+                      {"C", "DEL", "%", "÷"},
+                      {"7", "8", "9", "×"},
+                      {"4", "5", "6", "-"},
+                      {"1", "2", "3", "+"},
+                      {"±", "0", ".", "="}
+                  };
+
+                  GridLayout grid = new GridLayout(this);
+                  grid.setColumnCount(4);
+                  grid.setRowCount(5);
+
+                  for (String[] row : keys) {
+                      for (String key : row) {
+                          Button button = new Button(this);
+                          button.setText(key);
+                          button.setTextSize(22);
+                          button.setTypeface(null, Typeface.BOLD);
+
+                          boolean special =
+                              key.equals("÷") ||
+                              key.equals("×") ||
+                              key.equals("-") ||
+                              key.equals("+") ||
+                              key.equals("=");
+
+                          button.setTextColor(Color.WHITE);
+                          button.setBackgroundTintList(
+                              android.content.res.ColorStateList.valueOf(
+                                  special
+                                      ? Color.rgb(235, 145, 35)
+                                      : Color.rgb(48, 48, 60)));
+
+                          GridLayout.LayoutParams params =
+                              new GridLayout.LayoutParams();
+
+                          params.width = 0;
+                          params.height = 0;
+                          params.columnSpec =
+                              GridLayout.spec(GridLayout.UNDEFINED, 1f);
+                          params.rowSpec =
+                              GridLayout.spec(GridLayout.UNDEFINED, 1f);
+                          params.setMargins(5, 5, 5, 5);
+
+                          grid.addView(button, params);
+
+                          button.setOnClickListener(v -> press(key));
+                      }
+                  }
+
+                  root.addView(grid, new LinearLayout.LayoutParams(
+                      -1, 0, 4));
+
+                  setContentView(root);
+              }
+
+              private void press(String key) {
+                  String current = display.getText().toString();
+
+                  if (key.equals("C")) {
+                      display.setText("0");
+                      firstNumber = 0;
+                      operator = "";
+                      newNumber = true;
+                      return;
+                  }
+
+                  if (key.equals("DEL")) {
+                      if (current.length() > 1) {
+                          display.setText(current.substring(
+                              0, current.length() - 1));
+                      } else {
+                          display.setText("0");
+                      }
+                      return;
+                  }
+
+                  if (key.equals("±")) {
+                      if (!current.equals("0")) {
+                          display.setText(
+                              current.startsWith("-")
+                                  ? current.substring(1)
+                                  : "-" + current);
+                      }
+                      return;
+                  }
+
+                  if (key.equals("%")) {
+                      double value = Double.parseDouble(current) / 100.0;
+                      show(value);
+                      return;
+                  }
+
+                  if (key.equals(".")) {
+                      if (newNumber) {
+                          display.setText("0.");
+                          newNumber = false;
+                      } else if (!current.contains(".")) {
+                          display.setText(current + ".");
+                      }
+                      return;
+                  }
+
+                  if (key.equals("+") || key.equals("-") ||
+                      key.equals("×") || key.equals("÷")) {
+
+                      firstNumber = Double.parseDouble(current);
+                      operator = key;
+                      newNumber = true;
+                      return;
+                  }
+
+                  if (key.equals("=")) {
+                      if (operator.isEmpty()) return;
+
+                      double secondNumber =
+                          Double.parseDouble(current);
+
+                      double result;
+
+                      switch (operator) {
+                          case "+":
+                              result = firstNumber + secondNumber;
+                              break;
+                          case "-":
+                              result = firstNumber - secondNumber;
+                              break;
+                          case "×":
+                              result = firstNumber * secondNumber;
+                              break;
+                          case "÷":
+                              if (secondNumber == 0) {
+                                  display.setText("Hata");
+                                  operator = "";
+                                  newNumber = true;
+                                  return;
+                              }
+                              result = firstNumber / secondNumber;
+                              break;
+                          default:
+                              return;
+                      }
+
+                      show(result);
+                      operator = "";
+                      newNumber = true;
+                      return;
+                  }
+
+                  if (newNumber || current.equals("0") ||
+                      current.equals("Hata")) {
+                      display.setText(key);
+                      newNumber = false;
+                  } else {
+                      display.setText(current + key);
+                  }
+              }
+
+              private void show(double value) {
+                  if (Double.isNaN(value) ||
+                      Double.isInfinite(value)) {
+                      display.setText("Hata");
+                      return;
+                  }
+
+                  DecimalFormat format =
+                      new DecimalFormat("0.##########");
+
+                  display.setText(format.format(value));
+              }
+          }
+          EOF
+
+      - name: Download Gradle
+        run: |
+          curl -L https://services.gradle.org/distributions/gradle-8.7-bin.zip -o gradle.zip
+          unzip -q gradle.zip
+
+      - name: Build APK
+        run: |
+          chmod +x gradle-8.7/bin/gradle
+          gradle-8.7/bin/gradle assembleDebug --no-daemon
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Goril-Hesap-Makinesi-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+          
