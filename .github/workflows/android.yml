@@ -12,23 +12,36 @@ permissions:
 
 jobs:
   build:
-    name: Build Android Calculator APK
+    name: Android Calculator APK
     runs-on: ubuntu-latest
 
     steps:
-      - name: Download Repository
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Install Java
+      - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Install Android SDK
+      - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
+      - name: Accept Android SDK Licenses
+        shell: bash
+        run: |
+          yes | sdkmanager --licenses
+
+      - name: Install Android SDK Components
+        run: |
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
+
       - name: Create Android Project
+        shell: bash
         run: |
           mkdir -p app/src/main/java/com/goril/calculator
 
@@ -40,6 +53,7 @@ jobs:
                   gradlePluginPortal()
               }
           }
+
           dependencyResolutionManagement {
               repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
               repositories {
@@ -47,6 +61,7 @@ jobs:
                   mavenCentral()
               }
           }
+
           rootProject.name = "GorilCalculator"
           include ':app'
           EOF
@@ -82,13 +97,16 @@ jobs:
                   android:theme="@android:style/Theme.Material.Light.NoActionBar"
                   android:label="Goril Hesap Makinesi"
                   android:allowBackup="false">
+
                   <activity
                       android:name=".MainActivity"
                       android:exported="true">
+
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN"/>
                           <category android:name="android.intent.category.LAUNCHER"/>
                       </intent-filter>
+
                   </activity>
               </application>
           </manifest>
@@ -102,19 +120,18 @@ jobs:
           import android.graphics.Color;
           import android.graphics.Typeface;
           import android.view.Gravity;
-          import android.view.View;
-          import android.widget.Button;
-          import android.widget.GridLayout;
-          import android.widget.LinearLayout;
-          import android.widget.TextView;
+          import android.widget.*;
+          import android.view.ViewGroup;
           import java.text.DecimalFormat;
+          import java.text.DecimalFormatSymbols;
+          import java.util.Locale;
 
           public class MainActivity extends Activity {
 
               private TextView display;
-              private double firstNumber = 0;
+              private double first = 0;
               private String operator = "";
-              private boolean newNumber = true;
+              private boolean reset = true;
 
               @Override
               protected void onCreate(Bundle savedInstanceState) {
@@ -122,25 +139,26 @@ jobs:
 
                   LinearLayout root = new LinearLayout(this);
                   root.setOrientation(LinearLayout.VERTICAL);
-                  root.setPadding(18, 35, 18, 20);
-                  root.setBackgroundColor(Color.rgb(18, 18, 24));
+                  root.setPadding(16, 30, 16, 16);
+                  root.setBackgroundColor(Color.rgb(18, 18, 25));
 
                   TextView title = new TextView(this);
                   title.setText("GORİL");
-                  title.setTextSize(28);
-                  title.setTextColor(Color.rgb(255, 180, 40));
-                  title.setTypeface(null, Typeface.BOLD);
+                  title.setTextColor(Color.rgb(255, 170, 35));
+                  title.setTextSize(30);
                   title.setGravity(Gravity.CENTER);
+                  title.setTypeface(null, Typeface.BOLD);
+
                   root.addView(title, new LinearLayout.LayoutParams(
-                      -1, 75));
+                      -1, 70));
 
                   display = new TextView(this);
                   display.setText("0");
-                  display.setTextSize(43);
+                  display.setTextSize(42);
                   display.setTextColor(Color.WHITE);
                   display.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
-                  display.setPadding(10, 15, 10, 15);
                   display.setSingleLine(true);
+                  display.setPadding(12, 12, 12, 12);
 
                   root.addView(display, new LinearLayout.LayoutParams(
                       -1, 0, 1));
@@ -159,39 +177,38 @@ jobs:
 
                   for (String[] row : keys) {
                       for (String key : row) {
-                          Button button = new Button(this);
-                          button.setText(key);
-                          button.setTextSize(22);
-                          button.setTypeface(null, Typeface.BOLD);
+                          Button b = new Button(this);
+                          b.setText(key);
+                          b.setTextSize(21);
+                          b.setTextColor(Color.WHITE);
+                          b.setTypeface(null, Typeface.BOLD);
 
                           boolean special =
-                              key.equals("÷") ||
-                              key.equals("×") ||
-                              key.equals("-") ||
-                              key.equals("+") ||
-                              key.equals("=");
+                              "+-×÷=".contains(key) &&
+                              key.length() == 1;
 
-                          button.setTextColor(Color.WHITE);
-                          button.setBackgroundTintList(
+                          b.setBackgroundTintList(
                               android.content.res.ColorStateList.valueOf(
                                   special
                                       ? Color.rgb(235, 145, 35)
-                                      : Color.rgb(48, 48, 60)));
+                                      : Color.rgb(48, 48, 60)
+                              )
+                          );
 
-                          GridLayout.LayoutParams params =
+                          GridLayout.LayoutParams p =
                               new GridLayout.LayoutParams();
 
-                          params.width = 0;
-                          params.height = 0;
-                          params.columnSpec =
-                              GridLayout.spec(GridLayout.UNDEFINED, 1f);
-                          params.rowSpec =
-                              GridLayout.spec(GridLayout.UNDEFINED, 1f);
-                          params.setMargins(5, 5, 5, 5);
+                          p.width = 0;
+                          p.height = 0;
+                          p.columnSpec = GridLayout.spec(
+                              GridLayout.UNDEFINED, 1f);
+                          p.rowSpec = GridLayout.spec(
+                              GridLayout.UNDEFINED, 1f);
+                          p.setMargins(4, 4, 4, 4);
 
-                          grid.addView(button, params);
+                          grid.addView(b, p);
 
-                          button.setOnClickListener(v -> press(key));
+                          b.setOnClickListener(v -> press(key));
                       }
                   }
 
@@ -201,21 +218,26 @@ jobs:
                   setContentView(root);
               }
 
+              private double number() {
+                  return Double.parseDouble(
+                      display.getText().toString());
+              }
+
               private void press(String key) {
                   String current = display.getText().toString();
 
                   if (key.equals("C")) {
                       display.setText("0");
-                      firstNumber = 0;
+                      first = 0;
                       operator = "";
-                      newNumber = true;
+                      reset = true;
                       return;
                   }
 
                   if (key.equals("DEL")) {
-                      if (current.length() > 1) {
-                          display.setText(current.substring(
-                              0, current.length() - 1));
+                      if (!reset && current.length() > 1) {
+                          display.setText(
+                              current.substring(0, current.length() - 1));
                       } else {
                           display.setText("0");
                       }
@@ -233,56 +255,52 @@ jobs:
                   }
 
                   if (key.equals("%")) {
-                      double value = Double.parseDouble(current) / 100.0;
-                      show(value);
+                      show(number() / 100.0);
+                      reset = true;
                       return;
                   }
 
                   if (key.equals(".")) {
-                      if (newNumber) {
+                      if (reset) {
                           display.setText("0.");
-                          newNumber = false;
+                          reset = false;
                       } else if (!current.contains(".")) {
                           display.setText(current + ".");
                       }
                       return;
                   }
 
-                  if (key.equals("+") || key.equals("-") ||
-                      key.equals("×") || key.equals("÷")) {
-
-                      firstNumber = Double.parseDouble(current);
+                  if ("+-×÷".contains(key) && key.length() == 1) {
+                      first = number();
                       operator = key;
-                      newNumber = true;
+                      reset = true;
                       return;
                   }
 
                   if (key.equals("=")) {
                       if (operator.isEmpty()) return;
 
-                      double secondNumber =
-                          Double.parseDouble(current);
-
+                      double second = number();
                       double result;
 
                       switch (operator) {
                           case "+":
-                              result = firstNumber + secondNumber;
+                              result = first + second;
                               break;
                           case "-":
-                              result = firstNumber - secondNumber;
+                              result = first - second;
                               break;
                           case "×":
-                              result = firstNumber * secondNumber;
+                              result = first * second;
                               break;
                           case "÷":
-                              if (secondNumber == 0) {
+                              if (second == 0) {
                                   display.setText("Hata");
                                   operator = "";
-                                  newNumber = true;
+                                  reset = true;
                                   return;
                               }
-                              result = firstNumber / secondNumber;
+                              result = first / second;
                               break;
                           default:
                               return;
@@ -290,14 +308,14 @@ jobs:
 
                       show(result);
                       operator = "";
-                      newNumber = true;
+                      reset = true;
                       return;
                   }
 
-                  if (newNumber || current.equals("0") ||
+                  if (reset || current.equals("0") ||
                       current.equals("Hata")) {
                       display.setText(key);
-                      newNumber = false;
+                      reset = false;
                   } else {
                       display.setText(current + key);
                   }
@@ -310,27 +328,35 @@ jobs:
                       return;
                   }
 
+                  DecimalFormatSymbols symbols =
+                      DecimalFormatSymbols.getInstance(Locale.US);
+
                   DecimalFormat format =
-                      new DecimalFormat("0.##########");
+                      new DecimalFormat("0.##########", symbols);
 
                   display.setText(format.format(value));
               }
           }
           EOF
 
-      - name: Download Gradle
-        run: |
-          curl -L https://services.gradle.org/distributions/gradle-8.7-bin.zip -o gradle.zip
-          unzip -q gradle.zip
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
 
-      - name: Build APK
+      - name: Build Android APK
+        run: gradle assembleDebug --no-daemon
+
+      - name: Verify APK
         run: |
-          chmod +x gradle-8.7/bin/gradle
-          gradle-8.7/bin/gradle assembleDebug --no-daemon
+          test -f app/build/outputs/apk/debug/app-debug.apk
+          ls -lh app/build/outputs/apk/debug/app-debug.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Goril-Hesap-Makinesi-APK
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
           
