@@ -12,30 +12,39 @@ permissions:
 
 jobs:
   build:
-    name: Android Calculator APK
-    runs-on: ubuntu-latest
+    name: Build Goril Calculator APK
+    runs-on: ubuntu-24.04
+
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
 
     steps:
-      - name: Checkout Repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Java 17
-        uses: actions/setup-java@v4
+      - name: Setup Java
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Accept Android SDK Licenses
+      - name: Configure Android SDK
         shell: bash
         run: |
-          yes | sdkmanager --licenses
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
 
-      - name: Install Android SDK Components
-        run: |
-          sdkmanager --install \
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+
+          if [ ! -f "$SDKMANAGER" ]; then
+            echo "ERROR: sdkmanager not found"
+            exit 1
+          fi
+
+          yes | "$SDKMANAGER" --licenses
+
+          "$SDKMANAGER" --install \
             "platform-tools" \
             "platforms;android-35" \
             "build-tools;35.0.0"
@@ -94,8 +103,8 @@ jobs:
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <application
-                  android:theme="@android:style/Theme.Material.Light.NoActionBar"
                   android:label="Goril Hesap Makinesi"
+                  android:theme="@android:style/Theme.Material.Light.NoActionBar"
                   android:allowBackup="false">
 
                   <activity
@@ -121,7 +130,6 @@ jobs:
           import android.graphics.Typeface;
           import android.view.Gravity;
           import android.widget.*;
-          import android.view.ViewGroup;
           import java.text.DecimalFormat;
           import java.text.DecimalFormatSymbols;
           import java.util.Locale;
@@ -144,24 +152,25 @@ jobs:
 
                   TextView title = new TextView(this);
                   title.setText("GORİL");
-                  title.setTextColor(Color.rgb(255, 170, 35));
                   title.setTextSize(30);
+                  title.setTextColor(Color.rgb(255, 170, 35));
                   title.setGravity(Gravity.CENTER);
                   title.setTypeface(null, Typeface.BOLD);
 
-                  root.addView(title, new LinearLayout.LayoutParams(
-                      -1, 70));
+                  root.addView(title,
+                      new LinearLayout.LayoutParams(-1, 70));
 
                   display = new TextView(this);
                   display.setText("0");
                   display.setTextSize(42);
                   display.setTextColor(Color.WHITE);
-                  display.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+                  display.setGravity(
+                      Gravity.RIGHT | Gravity.CENTER_VERTICAL);
                   display.setSingleLine(true);
                   display.setPadding(12, 12, 12, 12);
 
-                  root.addView(display, new LinearLayout.LayoutParams(
-                      -1, 0, 1));
+                  root.addView(display,
+                      new LinearLayout.LayoutParams(-1, 0, 1));
 
                   String[][] keys = {
                       {"C", "DEL", "%", "÷"},
@@ -177,17 +186,17 @@ jobs:
 
                   for (String[] row : keys) {
                       for (String key : row) {
-                          Button b = new Button(this);
-                          b.setText(key);
-                          b.setTextSize(21);
-                          b.setTextColor(Color.WHITE);
-                          b.setTypeface(null, Typeface.BOLD);
+
+                          Button button = new Button(this);
+                          button.setText(key);
+                          button.setTextSize(21);
+                          button.setTextColor(Color.WHITE);
+                          button.setTypeface(null, Typeface.BOLD);
 
                           boolean special =
-                              "+-×÷=".contains(key) &&
-                              key.length() == 1;
+                              "+-×÷=".contains(key);
 
-                          b.setBackgroundTintList(
+                          button.setBackgroundTintList(
                               android.content.res.ColorStateList.valueOf(
                                   special
                                       ? Color.rgb(235, 145, 35)
@@ -195,25 +204,31 @@ jobs:
                               )
                           );
 
-                          GridLayout.LayoutParams p =
+                          GridLayout.LayoutParams params =
                               new GridLayout.LayoutParams();
 
-                          p.width = 0;
-                          p.height = 0;
-                          p.columnSpec = GridLayout.spec(
-                              GridLayout.UNDEFINED, 1f);
-                          p.rowSpec = GridLayout.spec(
-                              GridLayout.UNDEFINED, 1f);
-                          p.setMargins(4, 4, 4, 4);
+                          params.width = 0;
+                          params.height = 0;
 
-                          grid.addView(b, p);
+                          params.columnSpec =
+                              GridLayout.spec(
+                                  GridLayout.UNDEFINED, 1f);
 
-                          b.setOnClickListener(v -> press(key));
+                          params.rowSpec =
+                              GridLayout.spec(
+                                  GridLayout.UNDEFINED, 1f);
+
+                          params.setMargins(4, 4, 4, 4);
+
+                          grid.addView(button, params);
+
+                          button.setOnClickListener(
+                              v -> press(key));
                       }
                   }
 
-                  root.addView(grid, new LinearLayout.LayoutParams(
-                      -1, 0, 4));
+                  root.addView(grid,
+                      new LinearLayout.LayoutParams(-1, 0, 4));
 
                   setContentView(root);
               }
@@ -224,7 +239,9 @@ jobs:
               }
 
               private void press(String key) {
-                  String current = display.getText().toString();
+
+                  String current =
+                      display.getText().toString();
 
                   if (key.equals("C")) {
                       display.setText("0");
@@ -236,8 +253,11 @@ jobs:
 
                   if (key.equals("DEL")) {
                       if (!reset && current.length() > 1) {
+                          String result =
+                              current.substring(0, current.length() - 1);
+
                           display.setText(
-                              current.substring(0, current.length() - 1));
+                              result.equals("-") ? "0" : result);
                       } else {
                           display.setText("0");
                       }
@@ -287,12 +307,15 @@ jobs:
                           case "+":
                               result = first + second;
                               break;
+
                           case "-":
                               result = first - second;
                               break;
+
                           case "×":
                               result = first * second;
                               break;
+
                           case "÷":
                               if (second == 0) {
                                   display.setText("Hata");
@@ -302,6 +325,7 @@ jobs:
                               }
                               result = first / second;
                               break;
+
                           default:
                               return;
                       }
@@ -314,16 +338,20 @@ jobs:
 
                   if (reset || current.equals("0") ||
                       current.equals("Hata")) {
+
                       display.setText(key);
                       reset = false;
+
                   } else {
                       display.setText(current + key);
                   }
               }
 
               private void show(double value) {
+
                   if (Double.isNaN(value) ||
                       Double.isInfinite(value)) {
+
                       display.setText("Hata");
                       return;
                   }
@@ -344,13 +372,15 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build Android APK
+      - name: Build APK
         run: gradle assembleDebug --no-daemon
 
       - name: Verify APK
         run: |
-          test -f app/build/outputs/apk/debug/app-debug.apk
-          ls -lh app/build/outputs/apk/debug/app-debug.apk
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          echo "APK successfully created:"
+          ls -lh "$APK"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
