@@ -1,5 +1,5 @@
 
-name: Goril Android APK Builder
+name: Goril APK Builder
 
 on:
   workflow_dispatch:
@@ -12,42 +12,25 @@ permissions:
 
 jobs:
   build:
-    name: Build Goril Calculator APK
+    name: Build Calculator APK
     runs-on: ubuntu-24.04
-
-    env:
-      ANDROID_HOME: /usr/local/lib/android/sdk
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
       - name: Setup Java
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Configure Android SDK
-        shell: bash
-        run: |
-          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
-          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
-
-          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-
-          if [ ! -f "$SDKMANAGER" ]; then
-            echo "ERROR: sdkmanager not found"
-            exit 1
-          fi
-
-          yes | "$SDKMANAGER" --licenses
-
-          "$SDKMANAGER" --install \
-            "platform-tools" \
-            "platforms;android-35" \
-            "build-tools;35.0.0"
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          accept-android-sdk-licenses: 'true'
+          log-accepted-android-sdk-licenses: 'false'
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
 
       - name: Create Android Project
         shell: bash
@@ -62,7 +45,6 @@ jobs:
                   gradlePluginPortal()
               }
           }
-
           dependencyResolutionManagement {
               repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
               repositories {
@@ -70,8 +52,7 @@ jobs:
                   mavenCentral()
               }
           }
-
-          rootProject.name = "GorilCalculator"
+          rootProject.name = "Goril"
           include ':app'
           EOF
 
@@ -209,21 +190,16 @@ jobs:
 
                           params.width = 0;
                           params.height = 0;
-
                           params.columnSpec =
                               GridLayout.spec(
                                   GridLayout.UNDEFINED, 1f);
-
                           params.rowSpec =
                               GridLayout.spec(
                                   GridLayout.UNDEFINED, 1f);
-
                           params.setMargins(4, 4, 4, 4);
 
                           grid.addView(button, params);
-
-                          button.setOnClickListener(
-                              v -> press(key));
+                          button.setOnClickListener(v -> press(key));
                       }
                   }
 
@@ -240,8 +216,7 @@ jobs:
 
               private void press(String key) {
 
-                  String current =
-                      display.getText().toString();
+                  String current = display.getText().toString();
 
                   if (key.equals("C")) {
                       display.setText("0");
@@ -255,7 +230,6 @@ jobs:
                       if (!reset && current.length() > 1) {
                           String result =
                               current.substring(0, current.length() - 1);
-
                           display.setText(
                               result.equals("-") ? "0" : result);
                       } else {
@@ -307,15 +281,12 @@ jobs:
                           case "+":
                               result = first + second;
                               break;
-
                           case "-":
                               result = first - second;
                               break;
-
                           case "×":
                               result = first * second;
                               break;
-
                           case "÷":
                               if (second == 0) {
                                   display.setText("Hata");
@@ -325,7 +296,6 @@ jobs:
                               }
                               result = first / second;
                               break;
-
                           default:
                               return;
                       }
@@ -338,20 +308,16 @@ jobs:
 
                   if (reset || current.equals("0") ||
                       current.equals("Hata")) {
-
                       display.setText(key);
                       reset = false;
-
                   } else {
                       display.setText(current + key);
                   }
               }
 
               private void show(double value) {
-
                   if (Double.isNaN(value) ||
                       Double.isInfinite(value)) {
-
                       display.setText("Hata");
                       return;
                   }
@@ -375,12 +341,10 @@ jobs:
       - name: Build APK
         run: gradle assembleDebug --no-daemon
 
-      - name: Verify APK
+      - name: Check APK
         run: |
-          APK="app/build/outputs/apk/debug/app-debug.apk"
-          test -s "$APK"
-          echo "APK successfully created:"
-          ls -lh "$APK"
+          test -s app/build/outputs/apk/debug/app-debug.apk
+          echo "APK BUILD SUCCESSFUL"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
