@@ -1,75 +1,60 @@
 
-name: Goril APK Builder
+name: Goril AI Asistan APK
 
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
-
-permissions:
-  contents: read
-
-concurrency:
-  group: goril-apk-build
-  cancel-in-progress: false
+    branches: [ main ]
 
 jobs:
   build:
-    name: Build Calculator APK
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
 
     steps:
-      - name: Checkout
+      - name: Depoyu indir
         uses: actions/checkout@v4
 
-      - name: Setup Java
+      - name: Java 17 kur
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Android SDK
+      - name: Android SDK kur
         uses: android-actions/setup-android@v4
         with:
           accept-android-sdk-licenses: 'true'
-          log-accepted-android-sdk-licenses: 'false'
-          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
 
-      - name: Create Android Project
+      - name: SDK paketlerini kur
+        run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Gradle kur
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.7
+
+      - name: Proje dosyalarını oluştur
         shell: bash
         run: |
-          mkdir -p app/src/main/java/com/goril/calculator
+          mkdir -p app/src/main/java/com/goril/aiassistant
+          mkdir -p app/src/main/res/xml
 
           cat > settings.gradle <<'EOF'
           pluginManagement {
               repositories {
                   google()
-                  maven {
-                      url = uri("https://maven-central-eu.storage-download.googleapis.com/maven2/")
-                  }
-                  maven {
-                      url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
-                  }
+                  mavenCentral()
                   gradlePluginPortal()
               }
           }
-
           dependencyResolutionManagement {
               repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
               repositories {
                   google()
-                  maven {
-                      url = uri("https://maven-central-eu.storage-download.googleapis.com/maven2/")
-                  }
-                  maven {
-                      url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
-                  }
+                  mavenCentral()
               }
           }
-
-          rootProject.name = "Goril"
+          rootProject.name = "GorilAIAsistan"
           include ':app'
           EOF
 
@@ -79,324 +64,479 @@ jobs:
           }
           EOF
 
+          cat > gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          EOF
+
           cat > app/build.gradle <<'EOF'
           plugins {
               id 'com.android.application'
           }
 
           android {
-              namespace 'com.goril.calculator'
+              namespace 'com.goril.aiassistant'
               compileSdk 35
 
               defaultConfig {
-                  applicationId 'com.goril.calculator'
+                  applicationId 'com.goril.aiassistant'
                   minSdk 23
                   targetSdk 35
                   versionCode 1
                   versionName '1.0'
+              }
+
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_1_8
+                  targetCompatibility JavaVersion.VERSION_1_8
               }
           }
           EOF
 
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET"/>
+
               <application
-                  android:label="Goril Hesap Makinesi"
+                  android:allowBackup="false"
+                  android:label="Goril AI Asistan"
                   android:theme="@android:style/Theme.Material.Light.NoActionBar"
-                  android:allowBackup="false">
+                  android:usesCleartextTraffic="false">
 
                   <activity
                       android:name=".MainActivity"
                       android:exported="true">
-
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN"/>
                           <category android:name="android.intent.category.LAUNCHER"/>
                       </intent-filter>
-
                   </activity>
+
+                  <service
+                      android:name=".AutomationService"
+                      android:label="Goril AI Ekran Asistanı"
+                      android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.accessibilityservice.AccessibilityService"/>
+                      </intent-filter>
+                      <meta-data
+                          android:name="android.accessibilityservice"
+                          android:resource="@xml/accessibility_config"/>
+                  </service>
               </application>
           </manifest>
           EOF
 
-          cat > app/src/main/java/com/goril/calculator/MainActivity.java <<'EOF'
-          package com.goril.calculator;
+          cat > app/src/main/res/xml/accessibility_config.xml <<'EOF'
+          <accessibility-service
+              xmlns:android="http://schemas.android.com/apk/res/android"
+              android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+              android:accessibilityFeedbackType="feedbackGeneric"
+              android:accessibilityFlags="flagDefault|flagRetrieveInteractiveWindows"
+              android:canRetrieveWindowContent="true"
+              android:notificationTimeout="100"
+              android:description="@string/accessibility_description"/>
+          EOF
+
+          mkdir -p app/src/main/res/values
+          cat > app/src/main/res/values/strings.xml <<'EOF'
+          <resources>
+              <string name="accessibility_description">Goril AI, yalnızca başlattığınız not yazma görevinde ekrandaki düzenlenebilir alanı bulup metin yazmak için kullanılır.</string>
+          </resources>
+          EOF
+
+          cat > app/src/main/java/com/goril/aiassistant/MainActivity.java <<'EOF'
+          package com.goril.aiassistant;
 
           import android.app.Activity;
           import android.os.Bundle;
+          import android.content.Intent;
+          import android.provider.Settings;
+          import android.text.InputType;
+          import android.view.View;
+          import android.widget.Button;
+          import android.widget.EditText;
+          import android.widget.LinearLayout;
+          import android.widget.ScrollView;
+          import android.widget.TextView;
+          import android.widget.Toast;
           import android.graphics.Color;
           import android.graphics.Typeface;
-          import android.view.Gravity;
-          import android.widget.*;
-          import java.text.DecimalFormat;
-          import java.text.DecimalFormatSymbols;
-          import java.util.Locale;
+          import org.json.JSONObject;
+          import org.json.JSONArray;
+          import java.net.HttpURLConnection;
+          import java.net.URL;
+          import java.io.OutputStream;
+          import java.io.InputStream;
+          import java.io.ByteArrayOutputStream;
+          import java.nio.charset.StandardCharsets;
+          import java.util.concurrent.ExecutorService;
+          import java.util.concurrent.Executors;
 
           public class MainActivity extends Activity {
-
-              private TextView display;
-              private double first = 0;
-              private String operator = "";
-              private boolean reset = true;
+              EditText apiKey, model, packageName, task;
+              TextView status;
+              ExecutorService executor = Executors.newSingleThreadExecutor();
 
               @Override
-              protected void onCreate(Bundle savedInstanceState) {
-                  super.onCreate(savedInstanceState);
+              public void onCreate(Bundle state) {
+                  super.onCreate(state);
 
+                  getWindow().setStatusBarColor(Color.rgb(18, 22, 30));
+                  getWindow().setNavigationBarColor(Color.rgb(18, 22, 30));
+
+                  ScrollView scroll = new ScrollView(this);
                   LinearLayout root = new LinearLayout(this);
                   root.setOrientation(LinearLayout.VERTICAL);
-                  root.setPadding(16, 30, 16, 16);
-                  root.setBackgroundColor(Color.rgb(18, 18, 25));
+                  root.setPadding(24, 30, 24, 30);
+                  root.setBackgroundColor(Color.rgb(18, 22, 30));
+                  scroll.addView(root);
 
                   TextView title = new TextView(this);
-                  title.setText("GORİL");
-                  title.setTextSize(30);
-                  title.setTextColor(Color.rgb(255, 170, 35));
-                  title.setGravity(Gravity.CENTER);
+                  title.setText("🦍 GORİL AI ASİSTAN");
+                  title.setTextSize(25);
                   title.setTypeface(null, Typeface.BOLD);
+                  title.setTextColor(Color.WHITE);
+                  root.addView(title);
 
-                  root.addView(title,
-                      new LinearLayout.LayoutParams(-1, 70));
+                  TextView info = new TextView(this);
+                  info.setText("OpenRouter destekli ekran asistanı");
+                  info.setTextColor(Color.LTGRAY);
+                  info.setTextSize(14);
+                  info.setPadding(0, 8, 0, 24);
+                  root.addView(info);
 
-                  display = new TextView(this);
-                  display.setText("0");
-                  display.setTextSize(42);
-                  display.setTextColor(Color.WHITE);
-                  display.setGravity(
-                      Gravity.RIGHT | Gravity.CENTER_VERTICAL);
-                  display.setSingleLine(true);
-                  display.setPadding(12, 12, 12, 12);
+                  addLabel(root, "OpenRouter API anahtarı");
+                  apiKey = addInput(root, "sk-or-... anahtarını gir", true);
 
-                  root.addView(display,
-                      new LinearLayout.LayoutParams(-1, 0, 1));
+                  addLabel(root, "AI model adı");
+                  model = addInput(root, "openrouter/auto", false);
 
-                  String[][] keys = {
-                      {"C", "DEL", "%", "÷"},
-                      {"7", "8", "9", "×"},
-                      {"4", "5", "6", "-"},
-                      {"1", "2", "3", "+"},
-                      {"±", "0", ".", "="}
-                  };
+                  addLabel(root, "Not uygulaması paket adı");
+                  packageName = addInput(root, "com.google.android.keep", false);
 
-                  GridLayout grid = new GridLayout(this);
-                  grid.setColumnCount(4);
-                  grid.setRowCount(5);
+                  addLabel(root, "Yapılacak görev");
+                  task = addInput(root, "Not defterini aç ve kısa bir şiir yaz.", false);
+                  task.setMinLines(3);
+                  task.setGravity(48);
 
-                  for (String[] row : keys) {
-                      for (String key : row) {
+                  Button permission = addButton("1 - Ekran okuma iznini aç");
+                  root.addView(permission);
+                  permission.setOnClickListener(v -> {
+                      startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                  });
 
-                          Button button = new Button(this);
-                          button.setText(key);
-                          button.setTextSize(21);
-                          button.setTextColor(Color.WHITE);
-                          button.setTypeface(null, Typeface.BOLD);
+                  Button save = addButton("API anahtarını kaydet");
+                  root.addView(save);
+                  save.setOnClickListener(v -> {
+                      getPreferences(0).edit()
+                          .putString("api", apiKey.getText().toString().trim())
+                          .putString("model", model.getText().toString().trim())
+                          .putString("pkg", packageName.getText().toString().trim())
+                          .apply();
+                      Toast.makeText(this, "Ayarlar kaydedildi.", Toast.LENGTH_SHORT).show();
+                  });
 
-                          boolean special =
-                              "+-×÷=".contains(key);
+                  Button start = addButton("2 - AI GÖREVİNİ BAŞLAT");
+                  root.addView(start);
+                  start.setOnClickListener(v -> startTask());
 
-                          button.setBackgroundTintList(
-                              android.content.res.ColorStateList.valueOf(
-                                  special
-                                      ? Color.rgb(235, 145, 35)
-                                      : Color.rgb(48, 48, 60)
-                              )
-                          );
+                  status = new TextView(this);
+                  status.setTextColor(Color.WHITE);
+                  status.setTextSize(15);
+                  status.setPadding(0, 22, 0, 20);
+                  status.setText("Durum: Hazır");
+                  root.addView(status);
 
-                          GridLayout.LayoutParams params =
-                              new GridLayout.LayoutParams();
+                  TextView warning = new TextView(this);
+                  warning.setTextColor(Color.rgb(255, 190, 110));
+                  warning.setTextSize(12);
+                  warning.setText(
+                      "Güvenlik: Erişilebilirlik izni ekran içeriğini okuyabilir. " +
+                      "Yalnızca güvendiğin uygulamalarda etkinleştir. " +
+                      "API anahtarın bu cihazda yerel olarak saklanır; " +
+                      "bu basit sürüm şifreli kasa kullanmaz. Anahtarını kimseyle paylaşma."
+                  );
+                  warning.setPadding(0, 20, 0, 10);
+                  root.addView(warning);
 
-                          params.width = 0;
-                          params.height = 0;
-                          params.columnSpec =
-                              GridLayout.spec(
-                                  GridLayout.UNDEFINED, 1f);
-                          params.rowSpec =
-                              GridLayout.spec(
-                                  GridLayout.UNDEFINED, 1f);
-                          params.setMargins(4, 4, 4, 4);
+                  setContentView(scroll);
 
-                          grid.addView(button, params);
-                          button.setOnClickListener(v -> press(key));
-                      }
-                  }
-
-                  root.addView(grid,
-                      new LinearLayout.LayoutParams(-1, 0, 4));
-
-                  setContentView(root);
+                  apiKey.setText(getPreferences(0).getString("api", ""));
+                  model.setText(getPreferences(0).getString("model", "openrouter/auto"));
+                  packageName.setText(getPreferences(0).getString("pkg", "com.google.android.keep"));
               }
 
-              private double number() {
-                  return Double.parseDouble(
-                      display.getText().toString());
+              void addLabel(LinearLayout root, String text) {
+                  TextView label = new TextView(this);
+                  label.setText(text);
+                  label.setTextColor(Color.WHITE);
+                  label.setTextSize(14);
+                  label.setTypeface(null, Typeface.BOLD);
+                  label.setPadding(0, 12, 0, 7);
+                  root.addView(label);
               }
 
-              private void press(String key) {
+              EditText addInput(LinearLayout root, String hint, boolean password) {
+                  EditText e = new EditText(this);
+                  e.setSingleLine(!hint.contains("şiir"));
+                  e.setHint(hint);
+                  e.setTextColor(Color.WHITE);
+                  e.setHintTextColor(Color.GRAY);
+                  e.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.LTGRAY));
+                  if (password) e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+                  root.addView(e);
+                  return e;
+              }
 
-                  String current = display.getText().toString();
+              Button addButton(String text) {
+                  Button b = new Button(this);
+                  b.setText(text);
+                  b.setTextSize(14);
+                  return b;
+              }
 
-                  if (key.equals("C")) {
-                      display.setText("0");
-                      first = 0;
-                      operator = "";
-                      reset = true;
+              boolean accessibilityEnabled() {
+                  String enabled = Settings.Secure.getString(
+                      getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+                  return enabled != null &&
+                      enabled.contains(getPackageName() + "/.AutomationService");
+              }
+
+              void startTask() {
+                  String key = apiKey.getText().toString().trim();
+                  String modelName = model.getText().toString().trim();
+                  String pkg = packageName.getText().toString().trim();
+                  String instruction = task.getText().toString().trim();
+
+                  if (key.isEmpty() || instruction.isEmpty()) {
+                      status.setText("API anahtarını ve görevi gir.");
                       return;
                   }
 
-                  if (key.equals("DEL")) {
-                      if (!reset && current.length() > 1) {
-                          String result =
-                              current.substring(0, current.length() - 1);
-                          display.setText(
-                              result.equals("-") ? "0" : result);
-                      } else {
-                          display.setText("0");
-                      }
+                  if (!accessibilityEnabled()) {
+                      status.setText("Önce ekran okuma iznini etkinleştir.");
+                      startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
                       return;
                   }
 
-                  if (key.equals("±")) {
-                      if (!current.equals("0")) {
-                          display.setText(
-                              current.startsWith("-")
-                                  ? current.substring(1)
-                                  : "-" + current);
-                      }
+                  if (modelName.isEmpty()) modelName = "openrouter/auto";
+                  if (pkg.isEmpty()) {
+                      status.setText("Not uygulamasının paket adını gir.");
                       return;
                   }
 
-                  if (key.equals("%")) {
-                      show(number() / 100.0);
-                      reset = true;
-                      return;
-                  }
+                  final String selectedModel = modelName;
+                  final String selectedPackage = pkg;
 
-                  if (key.equals(".")) {
-                      if (reset) {
-                          display.setText("0.");
-                          reset = false;
-                      } else if (!current.contains(".")) {
-                          display.setText(current + ".");
-                      }
-                      return;
-                  }
-
-                  if ("+-×÷".contains(key) && key.length() == 1) {
-                      first = number();
-                      operator = key;
-                      reset = true;
-                      return;
-                  }
-
-                  if (key.equals("=")) {
-                      if (operator.isEmpty()) return;
-
-                      double second = number();
-                      double result;
-
-                      switch (operator) {
-                          case "+":
-                              result = first + second;
-                              break;
-                          case "-":
-                              result = first - second;
-                              break;
-                          case "×":
-                              result = first * second;
-                              break;
-                          case "÷":
-                              if (second == 0) {
-                                  display.setText("Hata");
-                                  operator = "";
-                                  reset = true;
-                                  return;
+                  status.setText("AI görev metnini hazırlıyor...");
+                  executor.execute(() -> {
+                      try {
+                          String generated = askOpenRouter(key, selectedModel, instruction);
+                          runOnUiThread(() -> {
+                              boolean ok = AutomationService.runNote(generated, selectedPackage);
+                              if (ok) {
+                                  status.setText("Not uygulaması açılıyor. Yazma işlemi deneniyor...");
+                              } else {
+                                  status.setText("Erişilebilirlik servisi hazır değil. İzni kontrol et.");
                               }
-                              result = first / second;
-                              break;
-                          default:
-                              return;
+                          });
+                      } catch (Exception e) {
+                          runOnUiThread(() -> status.setText("Hata: " + e.getMessage()));
                       }
-
-                      show(result);
-                      operator = "";
-                      reset = true;
-                      return;
-                  }
-
-                  if (reset || current.equals("0") ||
-                      current.equals("Hata")) {
-                      display.setText(key);
-                      reset = false;
-                  } else {
-                      display.setText(current + key);
-                  }
+                  });
               }
 
-              private void show(double value) {
-                  if (Double.isNaN(value) ||
-                      Double.isInfinite(value)) {
-                      display.setText("Hata");
-                      return;
+              String askOpenRouter(String key, String modelName, String instruction) throws Exception {
+                  URL url = new URL("https://openrouter.ai/api/v1/chat/completions");
+                  HttpURLConnection c = (HttpURLConnection) url.openConnection();
+                  c.setRequestMethod("POST");
+                  c.setConnectTimeout(20000);
+                  c.setReadTimeout(60000);
+                  c.setDoOutput(true);
+                  c.setRequestProperty("Authorization", "Bearer " + key);
+                  c.setRequestProperty("Content-Type", "application/json");
+
+                  JSONObject system = new JSONObject();
+                  system.put("role", "system");
+                  system.put("content",
+                      "Sen not yazma asistanısın. Kullanıcının istediği notun içeriğini üret. " +
+                      "Sadece notun yazılacak metnini döndür. Açıklama, başlık veya kod bloğu ekleme. " +
+                      "Kullanıcı senden not metni istediğinde metni doğrudan hazırla. " +
+                      "Başka uygulamalarda işlem yaptığını iddia etme.");
+
+                  JSONObject user = new JSONObject();
+                  user.put("role", "user");
+                  user.put("content", instruction);
+
+                  JSONArray messages = new JSONArray();
+                  messages.put(system);
+                  messages.put(user);
+
+                  JSONObject body = new JSONObject();
+                  body.put("model", modelName);
+                  body.put("messages", messages);
+                  body.put("temperature", 0.7);
+                  body.put("max_tokens", 1200);
+
+                  byte[] data = body.toString().getBytes(StandardCharsets.UTF_8);
+                  try (OutputStream os = c.getOutputStream()) {
+                      os.write(data);
                   }
 
-                  DecimalFormatSymbols symbols =
-                      DecimalFormatSymbols.getInstance(Locale.US);
+                  int code = c.getResponseCode();
+                  InputStream stream = code >= 200 && code < 300
+                      ? c.getInputStream() : c.getErrorStream();
 
-                  DecimalFormat format =
-                      new DecimalFormat("0.##########", symbols);
+                  ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+                  byte[] chunk = new byte[4096];
+                  int n;
+                  while ((n = stream.read(chunk)) != -1) buffer.write(chunk, 0, n);
+                  stream.close();
 
-                  display.setText(format.format(value));
+                  String response = new String(buffer.toByteArray(), StandardCharsets.UTF_8);
+                  c.disconnect();
+
+                  JSONObject result = new JSONObject(response);
+                  if (code < 200 || code >= 300) {
+                      JSONObject error = result.optJSONObject("error");
+                      String message = error != null
+                          ? error.optString("message", "HTTP " + code)
+                          : "HTTP " + code;
+                      throw new Exception(message);
+                  }
+
+                  JSONArray choices = result.optJSONArray("choices");
+                  if (choices == null || choices.length() == 0) {
+                      throw new Exception("AI boş cevap verdi.");
+                  }
+
+                  JSONObject message = choices.getJSONObject(0).getJSONObject("message");
+                  String content = message.optString("content", "").trim();
+                  if (content.isEmpty()) throw new Exception("AI metin üretmedi.");
+                  return content;
               }
           }
           EOF
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.7'
+          cat > app/src/main/java/com/goril/aiassistant/AutomationService.java <<'EOF'
+          package com.goril.aiassistant;
 
-      - name: Build APK with Retry
-        shell: bash
-        run: |
-          set +e
+          import android.accessibilityservice.AccessibilityService;
+          import android.view.accessibility.AccessibilityNodeInfo;
+          import android.view.accessibility.AccessibilityEvent;
+          import android.content.Intent;
+          import android.os.Handler;
+          import android.os.Looper;
+          import android.widget.Toast;
 
-          for attempt in 1 2 3; do
-            echo "APK build attempt: $attempt of 3"
+          public class AutomationService extends AccessibilityService {
+              private static AutomationService instance;
+              private final Handler handler = new Handler(Looper.getMainLooper());
 
-            gradle assembleDebug --no-daemon --max-workers=2
+              @Override
+              protected void onServiceConnected() {
+                  super.onServiceConnected();
+                  instance = this;
+              }
 
-            if [ $? -eq 0 ]; then
-              echo "BUILD SUCCESSFUL"
-              exit 0
-            fi
+              @Override
+              public void onAccessibilityEvent(AccessibilityEvent event) {
+                  // Ekran olayları Android erişilebilirlik servisi tarafından sağlanır.
+              }
 
-            if [ "$attempt" -lt 3 ]; then
-              echo "Build failed. Waiting before retry..."
-              sleep $((attempt * 20))
-            fi
-          done
+              @Override
+              public void onInterrupt() {
+                  Toast.makeText(this, "Goril AI durduruldu.", Toast.LENGTH_SHORT).show();
+              }
 
-          echo "BUILD FAILED after 3 attempts."
-          exit 1
+              @Override
+              public void onDestroy() {
+                  if (instance == this) instance = null;
+                  super.onDestroy();
+              }
 
-      - name: Verify APK
-        shell: bash
-        run: |
-          APK="app/build/outputs/apk/debug/app-debug.apk"
+              public static boolean runNote(String text, String packageName) {
+                  if (instance == null || text == null || text.trim().isEmpty()) return false;
+                  instance.openNotesAndWrite(text, packageName);
+                  return true;
+              }
 
-          if [ ! -s "$APK" ]; then
-            echo "APK file was not created."
-            exit 1
-          fi
+              private void openNotesAndWrite(String text, String packageName) {
+                  Intent launch = getPackageManager().getLaunchIntentForPackage(packageName);
 
-          ls -lh "$APK"
-          echo "APK verification successful."
+                  if (launch == null) {
+                      Toast.makeText(this,
+                          "Not uygulaması bulunamadı. Paket adını kontrol et.",
+                          Toast.LENGTH_LONG).show();
+                      return;
+                  }
 
-      - name: Upload APK
+                  launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                  try {
+                      startActivity(launch);
+                  } catch (Exception e) {
+                      Toast.makeText(this, "Not uygulaması açılamadı.", Toast.LENGTH_LONG).show();
+                      return;
+                  }
+
+                  handler.postDelayed(() -> {
+                      AccessibilityNodeInfo root = getRootInActiveWindow();
+                      if (root == null) {
+                          Toast.makeText(this, "Ekran okunamadı. Not uygulamasını kontrol et.",
+                              Toast.LENGTH_LONG).show();
+                          return;
+                      }
+
+                      AccessibilityNodeInfo field = findEditable(root);
+                      if (field == null) {
+                          Toast.makeText(this,
+                              "Yazı alanı bulunamadı. Not uygulamasında yeni not aç.",
+                              Toast.LENGTH_LONG).show();
+                          return;
+                      }
+
+                      field.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
+
+                      android.os.Bundle args = new android.os.Bundle();
+                      args.putCharSequence(
+                          AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text);
+
+                      boolean success = field.performAction(
+                          AccessibilityNodeInfo.ACTION_SET_TEXT, args);
+
+                      Toast.makeText(this,
+                          success ? "Metin yazıldı. Notunu kontrol edip kaydet."
+                                  : "Metin alanına yazılamadı. Uygulama farklı bir alan kullanıyor olabilir.",
+                          Toast.LENGTH_LONG).show();
+                  }, 2500);
+              }
+
+              private AccessibilityNodeInfo findEditable(AccessibilityNodeInfo node) {
+                  if (node == null) return null;
+
+                  if (node.isVisibleToUser() && node.isEditable() && node.isEnabled()) {
+                      return node;
+                  }
+
+                  for (int i = 0; i < node.getChildCount(); i++) {
+                      AccessibilityNodeInfo child = node.getChild(i);
+                      AccessibilityNodeInfo found = findEditable(child);
+                      if (found != null) return found;
+                  }
+
+                  return null;
+              }
+          }
+          EOF
+
+      - name: APK oluştur
+        run: gradle assembleDebug --no-daemon --max-workers=2
+
+      - name: APK dosyasını yükle
         uses: actions/upload-artifact@v4
         with:
-          name: Goril-Hesap-Makinesi-APK
+          name: Goril-AI-Asistan-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-          retention-days: 30
-          
